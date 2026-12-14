@@ -63,6 +63,7 @@ export type Event = {
   description: string;
   drive_uploaded_at: string | null;
   date_label: string | null;
+  event_date: string | null;
   folder_key: string;
   drive_pending: boolean;
   cover_url: string | null;
@@ -70,6 +71,7 @@ export type Event = {
   face_count: number;
   reminder_count: number;
   is_owner: boolean;
+  can_delete: boolean;
   created_at?: string | null;
 };
 

@@ -26,3 +26,6 @@ indexer.py
 *.sqlite-wal
 *.sqlite-shm
 index_export_*.sqlite
+
+# Local personal index runner
+local_index.py

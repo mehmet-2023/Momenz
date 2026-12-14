@@ -89,6 +89,7 @@ class EventOut(BaseModel):
     cover_url: str | None = None
     drive_uploaded_at: str | None = None
     date_label: str | None = None
+    event_date: str | None = None
     image_count: int = 0
     face_count: int = 0
     attendee_count: int = 0
@@ -96,6 +97,7 @@ class EventOut(BaseModel):
     is_attending: bool = False
     is_owner: bool = False
     is_public: bool = True
+    can_delete: bool = False
     created_at: str | None = None
 
 

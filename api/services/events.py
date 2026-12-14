@@ -243,3 +243,29 @@ def event_photos(
         ],
         total=len(rows),
     )
+
+def _is_future_event_date(value: str | None) -> bool:
+    if not value:
+        return False
+    try:
+        from datetime import date
+
+        return date.fromisoformat(str(value)[:10]) > date.today()
+    except ValueError:
+        return False
+
+
+def delete_event(db: D1Client, slug: str, owner_id: str) -> None:
+    event = repo.get_by_slug(db, slug, owner_id)
+    if not event:
+        raise NotFound("Etkinlik bulunamadı.")
+    if str(event.get("owner_id") or "") != owner_id:
+        raise Forbidden("Bu etkinliği silme iznin yok.")
+
+    if not (event.get("drive_pending") or _is_future_event_date(event.get("event_date"))):
+        raise Conflict("Yalnızca henüz gerçekleşmemiş etkinlikler silinebilir.")
+
+    deleted = repo.delete(db, slug, owner_id)
+    if not deleted:
+        raise NotFound("Etkinlik bulunamadı.")
+    invalidate_events_cache()

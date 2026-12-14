@@ -171,6 +171,13 @@ def leave_event(
     service.leave_event(db, slug, user.id)
     return MessageOut(message="Etkinlikten ayrıldın.")
 
+@router.delete("/{slug}", response_model=MessageOut)
+def delete_event(
+    slug: str, db: D1Client = Depends(get_db), user=Depends(require_user)
+) -> MessageOut:
+    service.delete_event(db, slug, user.id)
+    return MessageOut(message="Etkinlik silindi.")
+
 
 @router.get("/{slug}/photos", response_model=EventPhotoListOut)
 def event_photos(

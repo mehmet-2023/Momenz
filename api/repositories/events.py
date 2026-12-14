@@ -47,6 +47,18 @@ def _date_label(value: str | None) -> str | None:
         return str(value)[:16]
 
 
+def _is_future_event_date(value: str | None) -> bool:
+    if not value:
+        return False
+    text = str(value).strip()[:10]
+    try:
+        from datetime import date
+
+        return date.fromisoformat(text) > date.today()
+    except ValueError:
+        return False
+
+
 def _to_out(row: dict, viewer_id: str = "") -> dict[str, Any]:
     folder_key = str(row.get("folder_key") or "")
     cover_id = str(
@@ -57,6 +69,8 @@ def _to_out(row: dict, viewer_id: str = "") -> dict[str, Any]:
     )
     is_owner = bool(viewer_id and str(row.get("owner_id") or "") == viewer_id)
     date_value = row.get("drive_uploaded_at") or row.get("event_date")
+    drive_pending = folder_key.startswith("pending-")
+    event_date = row.get("event_date")
     return {
         "id": str(row.get("id") or ""),
         "slug": str(row.get("slug") or ""),
@@ -64,8 +78,9 @@ def _to_out(row: dict, viewer_id: str = "") -> dict[str, Any]:
         "description": str(row.get("description") or ""),
         "drive_uploaded_at": row.get("drive_uploaded_at"),
         "date_label": _date_label(date_value),
+        "event_date": event_date,
         "folder_key": folder_key,
-        "drive_pending": folder_key.startswith("pending-"),
+        "drive_pending": drive_pending,
         "owner_id": row.get("owner_id"),
         "cover_url": (
             f"/api/v1/public/folders/{folder_key}/photos/{cover_id}/thumb?size=320"
@@ -79,6 +94,7 @@ def _to_out(row: dict, viewer_id: str = "") -> dict[str, Any]:
         "is_attending": bool(int(row.get("attending_flag") or 0)),
         "is_public": bool(int(row.get("is_public") or 0)),
         "is_owner": is_owner,
+        "can_delete": bool(is_owner and (drive_pending or _is_future_event_date(event_date))),
         "created_at": row.get("created_at"),
     }
 
@@ -249,3 +265,22 @@ def photos(
         for row in ordered[:limit]
         if row.get("file_id")
     ]
+
+
+def delete(db: D1Client, slug: str, owner_id: str) -> dict | None:
+    """Sahibinin etkinliğini siler; bağlı hatırlatma/katılımcı kayıtlarını da temizler."""
+    row = db.query_one(
+        "SELECT id, folder_key, owner_id FROM events WHERE slug = ? AND owner_id = ? LIMIT 1",
+        (slug, owner_id),
+    )
+    if not row:
+        return None
+    event_id = str(row["id"])
+    folder_key = str(row.get("folder_key") or "")
+    db.execute("DELETE FROM event_attendees WHERE event_id = ?", (event_id,))
+    db.execute("DELETE FROM event_reminders WHERE event_id = ?", (event_id,))
+    db.execute("DELETE FROM events WHERE id = ? AND owner_id = ?", (event_id, owner_id))
+    # Aynı klasöre bağlı başka herkese açık etkinlik kaldıysa yayın bayrağını koru.
+    if folder_key and not folder_key.startswith("pending-"):
+        index_repo.set_matrix_public(db, folder_key, index_repo.folder_is_public(db, folder_key))
+    return {"id": event_id, "folder_key": folder_key}

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import EventReminder from "@/components/EventReminder";
 import FaceSearch from "@/components/FaceSearch";
@@ -10,6 +10,7 @@ import {
   ApiError,
   attachEventDrive,
   createFolder,
+  deleteEvent,
   ensureCsrf,
   getEvent,
   getEventPhotos,
@@ -22,6 +23,7 @@ const TERMINAL = ["done", "failed", "canceled"];
 
 export default function EventDetailPage() {
   const params = useParams<{ slug: string }>();
+  const router = useRouter();
   const slug = params.slug;
   const [event, setEvent] = useState<Event | null>(null);
   const [photos, setPhotos] = useState<EventPhoto[]>([]);
@@ -33,6 +35,7 @@ export default function EventDetailPage() {
   const [attachUrl, setAttachUrl] = useState("");
   const [updateBusy, setUpdateBusy] = useState(false);
   const [updateJob, setUpdateJob] = useState<Job | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -163,6 +166,25 @@ export default function EventDetailPage() {
       setNotice("Bağlantı kopyalandı.");
     } catch {
       setNotice("Bağlantı kopyalanamadı.");
+    }
+  }
+
+  async function handleDeleteEvent() {
+    if (!event || !event.can_delete || deleteBusy) return;
+    const ok = window.confirm(
+      `"${event.title}" etkinliğini silmek istiyor musun? Bu işlem geri alınamaz.`,
+    );
+    if (!ok) return;
+    setDeleteBusy(true);
+    setError("");
+    try {
+      await ensureCsrf();
+      await deleteEvent(event.slug);
+      router.push("/");
+      router.refresh();
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : "Etkinlik silinemedi.");
+      setDeleteBusy(false);
     }
   }
 
@@ -338,6 +360,25 @@ export default function EventDetailPage() {
                   kişi fotoğraflar yüklendiğinde haber verilmesini bekliyor.
                   Drive bağlanıp tarama bitince tek seferlik e-posta gider.
                 </p>
+              </div>
+            )}
+
+            {event.is_owner && event.can_delete && (
+              <div className="aside-card">
+                <div className="aside-label">ETKİNLİĞİ SİL</div>
+                <p className="aside-note">
+                  Bu etkinlik henüz gerçekleşmedi. Silersen etkinlik sayfası ve
+                  bekleyen hatırlatmalar kaldırılır.
+                </p>
+                <button
+                  className="btn"
+                  type="button"
+                  onClick={handleDeleteEvent}
+                  disabled={deleteBusy}
+                  style={{ width: "100%", marginTop: 12, borderColor: "#a00", color: "#a00" }}
+                >
+                  {deleteBusy ? "Siliniyor..." : "Etkinliği sil"}
+                </button>
               </div>
             )}
 
