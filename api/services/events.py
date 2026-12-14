@@ -80,11 +80,14 @@ def my_events(db: D1Client, owner_id: str) -> EventListOut:
     return EventListOut(items=[EventOut(**item) for item in items], total=len(items))
 
 
-def get_event(db: D1Client, slug: str, viewer_id: str = "") -> EventOut:
+def get_event(db: D1Client, slug: str, viewer_id: str = "", viewer_is_admin: bool = False) -> EventOut:
     row = repo.get_by_slug(db, slug, viewer_id)
     if not row or not row.get("is_public", True):
         raise NotFound("Etkinlik bulunamadı.")
-    return EventOut(**row)
+    event = EventOut(**row)
+    if viewer_is_admin:
+        event.can_delete = True
+    return event
 
 
 def _folder_key(url: str, include_subfolders: bool) -> str:
@@ -255,17 +258,18 @@ def _is_future_event_date(value: str | None) -> bool:
         return False
 
 
-def delete_event(db: D1Client, slug: str, owner_id: str) -> None:
-    event = repo.get_by_slug(db, slug, owner_id)
+def delete_event(db: D1Client, slug: str, actor_id: str, *, is_admin: bool = False) -> None:
+    event = repo.get_by_slug(db, slug, actor_id)
     if not event:
         raise NotFound("Etkinlik bulunamadı.")
-    if str(event.get("owner_id") or "") != owner_id:
+    is_owner = str(event.get("owner_id") or "") == actor_id
+    if not (is_owner or is_admin):
         raise Forbidden("Bu etkinliği silme iznin yok.")
 
-    if not (event.get("drive_pending") or _is_future_event_date(event.get("event_date"))):
+    if not is_admin and not (event.get("drive_pending") or _is_future_event_date(event.get("event_date"))):
         raise Conflict("Yalnızca henüz gerçekleşmemiş etkinlikler silinebilir.")
 
-    deleted = repo.delete(db, slug, owner_id)
+    deleted = repo.delete(db, slug, str(event.get("owner_id") or ""))
     if not deleted:
         raise NotFound("Etkinlik bulunamadı.")
     invalidate_events_cache()

@@ -153,7 +153,12 @@ def get_event(
     db: D1Client = Depends(get_db),
     viewer=Depends(optional_user),
 ) -> EventOut:
-    return service.get_event(db, slug, viewer.id if viewer else "")
+    return service.get_event(
+        db,
+        slug,
+        viewer.id if viewer else "",
+        bool(viewer and viewer.role == "admin"),
+    )
 
 
 @router.post("/{slug}/join", response_model=MessageOut)
@@ -175,7 +180,7 @@ def leave_event(
 def delete_event(
     slug: str, db: D1Client = Depends(get_db), user=Depends(require_user)
 ) -> MessageOut:
-    service.delete_event(db, slug, user.id)
+    service.delete_event(db, slug, user.id, is_admin=(user.role == "admin"))
     return MessageOut(message="Etkinlik silindi.")
 
 

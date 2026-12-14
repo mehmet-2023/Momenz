@@ -268,7 +268,7 @@ def photos(
 
 
 def delete(db: D1Client, slug: str, owner_id: str) -> dict | None:
-    """Sahibinin etkinliğini siler; bağlı hatırlatma/katılımcı kayıtlarını da temizler."""
+    """Etkinliği siler; bağlı hatırlatma/katılımcı kayıtlarını da temizler."""
     row = db.query_one(
         "SELECT id, folder_key, owner_id FROM events WHERE slug = ? AND owner_id = ? LIMIT 1",
         (slug, owner_id),

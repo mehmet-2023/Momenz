@@ -363,12 +363,13 @@ export default function EventDetailPage() {
               </div>
             )}
 
-            {event.is_owner && event.can_delete && (
+            {event.can_delete && (
               <div className="aside-card">
                 <div className="aside-label">ETKİNLİĞİ SİL</div>
                 <p className="aside-note">
-                  Bu etkinlik henüz gerçekleşmedi. Silersen etkinlik sayfası ve
-                  bekleyen hatırlatmalar kaldırılır.
+                  {event.is_owner
+                    ? "Bu etkinlik henüz gerçekleşmedi. Silersen etkinlik sayfası ve bekleyen hatırlatmalar kaldırılır."
+                    : "Yönetici olarak bu etkinliği silebilirsin. Etkinlik sayfası ve bağlı kayıtlar kaldırılır."}
                 </p>
                 <button
                   className="btn"
