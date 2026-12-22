@@ -60,6 +60,7 @@ class FolderOut(BaseModel):
     title: str
     folder_id: str | None = None
     url: str | None = None
+    owner_id: str | None = None
     image_count: int = 0
     face_count: int = 0
     hidden: bool = False
@@ -98,6 +99,7 @@ class EventOut(BaseModel):
     is_owner: bool = False
     is_public: bool = True
     can_delete: bool = False
+    can_index: bool = False
     created_at: str | None = None
 
 

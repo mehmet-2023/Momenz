@@ -6,7 +6,7 @@ from core.config import DEFAULT_THUMB_SIZE, folder_key as make_folder_key
 from core.drive import parse_drive_folder_url
 
 from ..db import D1Client
-from ..errors import NotFound, UpstreamError
+from ..errors import Conflict, NotFound, UpstreamError
 from ..repositories import folders as repo
 from ..schemas import FolderCreateIn, FolderListOut, FolderOut
 from . import jobs as job_service
@@ -37,19 +37,27 @@ def _meta(meta: dict) -> dict:
     }
 
 
-def list_folders(db: D1Client, owner_id: str, include_hidden: bool = False) -> FolderListOut:
-    rows = repo.list_for_user(db, owner_id)
+def list_folders(
+    db: D1Client,
+    owner_id: str,
+    include_hidden: bool = False,
+    *,
+    is_admin: bool = False,
+) -> FolderListOut:
+    rows = repo.list_all(db) if is_admin else repo.list_for_user(db, owner_id)
     items = []
     for row in rows:
         meta = row["meta"]
         if not include_hidden and str(meta.get("folder_hidden") or "0") == "1":
             continue
-        items.append(FolderOut(**_meta({**row, **meta})))
+        data = _meta({**row, **meta})
+        data["owner_id"] = row.get("owner_id") or None
+        items.append(FolderOut(**data))
     return FolderListOut(items=items, total=len(items))
 
 
-def get_folder(db: D1Client, owner_id: str, key: str) -> FolderOut:
-    row = repo.get_for_user(db, owner_id, key)
+def get_folder(db: D1Client, owner_id: str, key: str, *, is_admin: bool = False) -> FolderOut:
+    row = repo.get_any(db, key) if is_admin else repo.get_for_user(db, owner_id, key)
     if not row:
         raise NotFound("Klasör bulunamadı.")
     meta = loads_meta(row)
@@ -113,3 +121,36 @@ def create_folder(
 
 def delete_folder(db: D1Client, owner_id: str, key: str) -> bool:
     return repo.delete(db, owner_id, key)
+
+
+def enqueue_index_any(db: D1Client, folder_key: str) -> str:
+    """Yöneticinin başka kullanıcıya ait indexlenmemiş klasörü taramaya alması.
+
+    Klasör sahipliğini değiştirmez; mevcut klasör meta'sından artımlı
+    (kind='index', asla 'reindex') job açar.
+    """
+    folder = repo.get_any(db, folder_key)
+    if not folder:
+        raise NotFound("Klasör bulunamadı.")
+    meta = loads_meta(folder)
+    folder_id = str(meta.get("folder_id") or "")
+    if not folder_id:
+        raise Conflict("Klasörün Drive kimliği eksik; yeniden bağlanmalı.")
+    active = db.query_one(
+        "SELECT id FROM jobs WHERE folder_key = ? AND status IN ('queued','running') ORDER BY created_at DESC LIMIT 1",
+        (folder_key,),
+    )
+    if active:
+        return str(active["id"])
+    job = job_service.enqueue(
+        db,
+        str(folder.get("owner_id") or ""),
+        folder_key,
+        payload={
+            "folder_id": folder_id,
+            "resource_key": meta.get("resource_key"),
+            "thumb_size": int(meta.get("thumb_size") or DEFAULT_THUMB_SIZE),
+            "include_subfolders": str(meta.get("include_subfolders") or "1") == "1",
+        },
+    )
+    return job.id

@@ -80,6 +80,30 @@ def list_for_user(
     return [_shape(row) for row in db.query(sql, params)]
 
 
+def list_all(
+    db: D1Client, limit: int = 50, folder_key: str | None = None
+) -> list[dict]:
+    sql = f"SELECT {_JOB_COLUMNS} FROM jobs WHERE 1=1"
+    params: list[Any] = []
+    if folder_key:
+        sql += " AND folder_key = ?"
+        params.append(folder_key)
+    sql += " ORDER BY created_at DESC LIMIT ?"
+    params.append(min(max(1, limit), 200))
+    return [_shape(row) for row in db.query(sql, params)]
+
+
+def cancel_any(db: D1Client, job_id: str) -> bool:
+    changes = db.execute(
+        """
+        UPDATE jobs SET status = 'canceled', updated_at = ?
+        WHERE id = ? AND status IN ('queued','running')
+        """,
+        (sql_now(), job_id),
+    )
+    return changes > 0
+
+
 def claim_by_id(db: D1Client, job_id: str, worker_id: str) -> dict | None:
     rows = db.query(
         """

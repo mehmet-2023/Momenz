@@ -246,6 +246,15 @@ export function deleteEvent(slug: string): Promise<{ message: string }> {
   return api(`/events/${encodeURIComponent(slug)}`, { method: "DELETE" });
 }
 
+export async function indexFolder(folderKey: string): Promise<string> {
+  const response = await apiResponse(
+    `/folders/${encodeURIComponent(folderKey)}/index`,
+    { method: "POST" },
+  );
+  await parse(response);
+  return response.headers.get("X-Job-ID") || "";
+}
+
 export async function embedFace(file: File): Promise<number[]> {
   const form = new FormData();
   form.append("file", file);

@@ -17,7 +17,7 @@ def list_jobs(
     db: D1Client = Depends(get_db),
     user=Depends(require_user),
 ) -> JobListOut:
-    return service.list_jobs(db, user.id, limit, folder_key)
+    return service.list_jobs(db, user.id, limit, folder_key, is_admin=(user.role == "admin"))
 
 
 @router.get("/{job_id}", response_model=JobOut)
@@ -26,7 +26,7 @@ def get_job(
     db: D1Client = Depends(get_db),
     user=Depends(require_user),
 ) -> JobOut:
-    return service.get_job(db, user.id, job_id)
+    return service.get_job(db, user.id, job_id, is_admin=(user.role == "admin"))
 
 
 @router.post("/{job_id}/cancel", response_model=MessageOut)
@@ -35,7 +35,7 @@ def cancel_job(
     db: D1Client = Depends(get_db),
     user=Depends(require_user),
 ) -> MessageOut:
-    if not service.cancel_job(db, user.id, job_id):
+    if not service.cancel_job(db, user.id, job_id, is_admin=(user.role == "admin")):
         from ..errors import NotFound
 
         raise NotFound("İş bulunamadı veya zaten bitmiş.")

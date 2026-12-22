@@ -72,6 +72,7 @@ export type Event = {
   reminder_count: number;
   is_owner: boolean;
   can_delete: boolean;
+  can_index: boolean;
   created_at?: string | null;
 };
 

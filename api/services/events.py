@@ -87,6 +87,9 @@ def get_event(db: D1Client, slug: str, viewer_id: str = "", viewer_is_admin: boo
     event = EventOut(**row)
     if viewer_is_admin:
         event.can_delete = True
+        event.can_index = bool(
+            not event.drive_pending and event.image_count == 0
+        )
     return event
 
 

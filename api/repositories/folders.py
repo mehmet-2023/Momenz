@@ -6,10 +6,24 @@ from ..db import D1Client
 from .common import dumps, loads
 
 
+def _shape_list(rows: list[dict]) -> list[dict]:
+    return [
+        {
+            "folder_key": str(row.get("folder_key") or ""),
+            "owner_id": str(row.get("owner_id") or ""),
+            "meta": loads(row.get("meta"), {}) or {},
+            "image_count": int(row.get("image_count") or 0),
+            "face_count": int(row.get("face_count") or 0),
+            "updated_at": row.get("updated_at"),
+        }
+        for row in rows
+    ]
+
+
 def list_for_user(db: D1Client, owner_id: str) -> list[dict]:
     rows = db.query(
         """
-        SELECT d.folder_key, d.meta, d.updated_at,
+        SELECT d.folder_key, d.owner_id, d.meta, d.updated_at,
                COALESCE(m.images, 0) AS image_count,
                COALESCE(m.rows, 0) AS face_count
         FROM drive_folders d
@@ -19,16 +33,28 @@ def list_for_user(db: D1Client, owner_id: str) -> list[dict]:
         """,
         (owner_id,),
     )
-    return [
-        {
-            "folder_key": str(row.get("folder_key") or ""),
-            "meta": loads(row.get("meta"), {}) or {},
-            "image_count": int(row.get("image_count") or 0),
-            "face_count": int(row.get("face_count") or 0),
-            "updated_at": row.get("updated_at"),
-        }
-        for row in rows
-    ]
+    return _shape_list(rows)
+
+
+def list_all(db: D1Client) -> list[dict]:
+    rows = db.query(
+        """
+        SELECT d.folder_key, d.owner_id, d.meta, d.updated_at,
+               COALESCE(m.images, 0) AS image_count,
+               COALESCE(m.rows, 0) AS face_count
+        FROM drive_folders d
+        LEFT JOIN folder_matrices m ON m.folder_key = d.folder_key
+        ORDER BY d.updated_at DESC
+        """
+    )
+    return _shape_list(rows)
+
+
+def get_any(db: D1Client, folder_key: str) -> dict | None:
+    return db.query_one(
+        "SELECT folder_key, owner_id, meta, updated_at FROM drive_folders WHERE folder_key = ? LIMIT 1",
+        (folder_key,),
+    )
 
 
 def get_for_user(db: D1Client, owner_id: str, folder_key: str) -> dict | None:

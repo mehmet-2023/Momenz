@@ -15,6 +15,7 @@ import {
   getEvent,
   getEventPhotos,
   getJob,
+  indexFolder,
   listFolders,
 } from "@/lib/api";
 import type { Event, EventPhoto, Job } from "@/lib/types";
@@ -36,6 +37,7 @@ export default function EventDetailPage() {
   const [updateBusy, setUpdateBusy] = useState(false);
   const [updateJob, setUpdateJob] = useState<Job | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
+  const [indexBusy, setIndexBusy] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -166,6 +168,24 @@ export default function EventDetailPage() {
       setNotice("Bağlantı kopyalandı.");
     } catch {
       setNotice("Bağlantı kopyalanamadı.");
+    }
+  }
+
+  async function handleAdminIndex() {
+    if (!event || !event.can_index || indexBusy) return;
+    setIndexBusy(true);
+    setNotice("");
+    try {
+      await ensureCsrf();
+      const jobId = await indexFolder(event.folder_key);
+      if (jobId) setUpdateJob(await getJob(jobId));
+      setNotice("Klasör taramaya alındı. İlerleme aşağıda görünecek.");
+    } catch (cause) {
+      setNotice(
+        cause instanceof ApiError ? cause.message : "Tarama başlatılamadı.",
+      );
+    } finally {
+      setIndexBusy(false);
     }
   }
 
@@ -360,6 +380,25 @@ export default function EventDetailPage() {
                   kişi fotoğraflar yüklendiğinde haber verilmesini bekliyor.
                   Drive bağlanıp tarama bitince tek seferlik e-posta gider.
                 </p>
+              </div>
+            )}
+
+            {event.can_index && (
+              <div className="aside-card">
+                <div className="aside-label">TARAMAYI BAŞLAT</div>
+                <p className="aside-note">
+                  Yönetici olarak bu klasörü indexleyebilirsin. Klasör sahibi
+                  değişmez; tamamlanınca bu sayfa otomatik güncellenir.
+                </p>
+                <button
+                  className="btn btn-primary"
+                  type="button"
+                  onClick={handleAdminIndex}
+                  disabled={indexBusy}
+                  style={{ width: "100%", marginTop: 12 }}
+                >
+                  {indexBusy ? "Başlatılıyor..." : "Indexlemeyi başlat"}
+                </button>
               </div>
             )}
 

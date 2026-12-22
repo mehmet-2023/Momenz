@@ -28,19 +28,24 @@ def enqueue(
     return JobOut(**job)
 
 
-def get_job(db: D1Client, owner_id: str, job_id: str) -> JobOut:
-    job = repo.get_for_user(db, owner_id, job_id)
+def get_job(db: D1Client, owner_id: str, job_id: str, *, is_admin: bool = False) -> JobOut:
+    job = repo.get(db, job_id) if is_admin else repo.get_for_user(db, owner_id, job_id)
     if not job:
         raise NotFound("İş bulunamadı.")
     return JobOut(**job)
 
 
 def list_jobs(
-    db: D1Client, owner_id: str, limit: int = 50, folder_key: str | None = None
+    db: D1Client,
+    owner_id: str,
+    limit: int = 50,
+    folder_key: str | None = None,
+    *,
+    is_admin: bool = False,
 ) -> JobListOut:
-    items = repo.list_for_user(db, owner_id, limit, folder_key)
+    items = repo.list_all(db, limit, folder_key) if is_admin else repo.list_for_user(db, owner_id, limit, folder_key)
     return JobListOut(items=[JobOut(**item) for item in items], total=len(items))
 
 
-def cancel_job(db: D1Client, owner_id: str, job_id: str) -> bool:
-    return repo.cancel(db, owner_id, job_id)
+def cancel_job(db: D1Client, owner_id: str, job_id: str, *, is_admin: bool = False) -> bool:
+    return repo.cancel_any(db, job_id) if is_admin else repo.cancel(db, owner_id, job_id)
