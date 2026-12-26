@@ -105,11 +105,6 @@ class DriveClient:
         self.timeout = timeout
         self.max_retries = max(0, int(max_retries))
         self.warnings: list[str] = []
-
-    def _warn(self, message: str) -> None:
-        if len(self.warnings) >= 200:
-            del self.warnings[: len(self.warnings) - 199]
-        self.warnings.append(message)
         self.folder_title: str | None = None
         self.service_account_email: str | None = None
         self._thread_local = threading.local()
@@ -129,6 +124,11 @@ class DriveClient:
                 self.service_account_email = service_account_info.get("client_email")
             except Exception as exc:
                 raise DriveError(f"Service account okunamadı: {exc}") from exc
+
+    def _warn(self, message: str) -> None:
+        if len(self.warnings) >= 200:
+            del self.warnings[: len(self.warnings) - 199]
+        self.warnings.append(message)
 
     @property
     def auth_label(self) -> str:
