@@ -49,6 +49,8 @@ class _RateLimiter:
             if len(self._hits) > 2000:
                 for name in [name for name, value in self._hits.items() if not value]:
                     del self._hits[name]
+                while len(self._hits) > 2000:
+                    del self._hits[next(iter(self._hits))]
 
 
 _search_limiter = _RateLimiter(30, 60.0)

@@ -166,9 +166,6 @@ def find_folder_of_file(db: D1Client, file_id: str) -> str | None:
         folder_key = str(row.get("folder_key") or "")
         if not folder_key:
             continue
-        if any(
-            str(item.get("file_id") or "") == wanted
-            for item in index_repo.folder_files(db, folder_key)
-        ):
+        if index_repo.file_ids(db, folder_key, [wanted]):
             return folder_key
     return None

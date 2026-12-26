@@ -29,13 +29,17 @@ _MAX_EMB_BYTES = 1024  # 128 float32 -> 512 byte -> 684 base64 karakter
 
 _MATRIX_TABLE_READY: set[int] = set()
 
-# Her thumbnail isteği 20.000 dosyalık BLOB'u baştan çözüyordu; yoğun taramada
-# threadpool/RAM şişip istekler yavaşlıyordu. Dosya listesi süreç içinde kısa
-# TTL ile cache'lenir (klasör index'i nadiren değişir; yazımda invalidate edilir).
+# Thumbnail/download yetki kontrolleri tüm dosya meta'larını çözmek zorunda
+# değil: yalnızca file_id kümesine ihtiyaç duyarlar. Ağır dict listesi yerine
+# compact ID set'i cache'lenir ve cache boyutu sıkı sınırlandırılır (Render 512 MB).
+_file_ids_cache: dict[str, tuple[float, bool, set[str]]] = {}
 _files_cache: dict[str, tuple[float, bool, list[dict]]] = {}
-_files_locks: dict[str, threading.Lock] = {}
+_LOCK_STRIPES = 32
+_file_locks = [threading.Lock() for _ in range(_LOCK_STRIPES)]
 _files_guard = threading.Lock()
 _FILES_CACHE_TTL = 30.0
+_MAX_IDS_CACHE_FOLDERS = 2
+_MAX_FILES_CACHE_FOLDERS = 1
 
 
 class IndexDataError(ValueError):
@@ -206,7 +210,7 @@ def _decode_files(
     raw: Any,
     matrix: np.ndarray | None = None,
     *,
-    with_faces: bool = True,
+    with_faces: bool = False,
     limit: int = _MAX_FILES_BYTES,
 ) -> list[dict]:
     items = _decode_json(raw, limit)
@@ -278,7 +282,7 @@ def load_index_row(
         return None
     try:
         matrix = _dequantize(bytes(row.get("matrix") or b""), int(row.get("rows") or 0))
-        files = _decode_files(row["files"], matrix)
+        files = _decode_files(row["files"], matrix, with_faces=True)
         meta = _decode_json(row.get("meta"), _MAX_META_BYTES) or {}
     except IndexDataError:
         # Bozuk/şişirilmiş satırı asla geri yazmayacak şekilde yok say.
@@ -635,15 +639,49 @@ def stats(db: D1Client, folder_key: str) -> dict[str, int]:
     return {"images": data["images"], "faces": data["faces"]}
 
 
+def _file_lock_for(folder_key: str) -> threading.Lock:
+    return _file_locks[zlib.crc32(folder_key.encode("utf-8")) % _LOCK_STRIPES]
+
+
+def _load_file_ids(db: D1Client, folder_key: str) -> tuple[bool, set[str]]:
+    """Yayın bayrağı + yalnızca file_id kümesi (compact, sınırlı cache)."""
+    cached = _file_ids_cache.get(folder_key)
+    if cached is not None and time.monotonic() - cached[0] < _FILES_CACHE_TTL:
+        return cached[1], cached[2]
+    with _file_lock_for(folder_key):
+        cached = _file_ids_cache.get(folder_key)
+        if cached is not None and time.monotonic() - cached[0] < _FILES_CACHE_TTL:
+            return cached[1], cached[2]
+        row = db.query_one(
+            "SELECT is_public, files FROM folder_matrices WHERE folder_key = ? LIMIT 1",
+            (folder_key,),
+        ) or {}
+        items = _decode_json(row.get("files"), _MAX_FILES_BYTES)
+        ids = {
+            str(item.get("i") or item.get("file_id") or "")
+            for item in items
+            if isinstance(item, dict)
+        }
+        ids.discard("")
+        del items
+        is_public = bool(row.get("is_public"))
+        with _files_guard:
+            if len(_file_ids_cache) >= _MAX_IDS_CACHE_FOLDERS:
+                oldest = min(_file_ids_cache, key=lambda key: _file_ids_cache[key][0])
+                _file_ids_cache.pop(oldest, None)
+            _file_ids_cache[folder_key] = (time.monotonic(), is_public, ids)
+        return is_public, ids
+
+
 def file_ids(db: D1Client, folder_key: str, values: list[str]) -> list[str]:
-    """Klasöre ait olduğu doğrulanmış dosya id'leri (tek satırdan)."""
+    """Klasöre ait olduğu doğrulanmış dosya id'leri (compact ID cache)."""
     if not values:
         return []
-    wanted = {str(value) for value in values if value}
+    _, known = _load_file_ids(db, folder_key)
     return [
-        str(row.get("file_id") or "")
-        for row in folder_files(db, folder_key)
-        if str(row.get("file_id") or "") in wanted
+        value
+        for value in dict.fromkeys(str(v) for v in values if v)
+        if value in known
     ]
 
 
@@ -651,26 +689,19 @@ def invalidate_files_cache(folder_key: str | None = None) -> None:
     """Index güncellendiğinde çözülmüş dosya listesini düşür."""
     with _files_guard:
         if folder_key is None:
+            _file_ids_cache.clear()
             _files_cache.clear()
         else:
+            _file_ids_cache.pop(folder_key, None)
             _files_cache.pop(folder_key, None)
 
 
-def _files_lock_for(folder_key: str) -> threading.Lock:
-    with _files_guard:
-        lock = _files_locks.get(folder_key)
-        if lock is None:
-            lock = threading.Lock()
-            _files_locks[folder_key] = lock
-        return lock
-
-
 def public_files(db: D1Client, folder_key: str) -> tuple[bool, list[dict]]:
-    """Yayın bayrağı + dosya meta'ları: Bir kez oku/çöz, sonra cache'den ver."""
+    """Yayın bayrağı + dosya meta'ları: en fazla 1 klasör cache'lenir."""
     cached = _files_cache.get(folder_key)
     if cached is not None and time.monotonic() - cached[0] < _FILES_CACHE_TTL:
         return cached[1], cached[2]
-    with _files_lock_for(folder_key):
+    with _file_lock_for(folder_key):
         cached = _files_cache.get(folder_key)
         if cached is not None and time.monotonic() - cached[0] < _FILES_CACHE_TTL:
             return cached[1], cached[2]
@@ -682,21 +713,24 @@ def public_files(db: D1Client, folder_key: str) -> tuple[bool, list[dict]]:
             bool(row.get("is_public")),
             _decode_files(row.get("files"), with_faces=False),
         )
-        _files_cache[folder_key] = (time.monotonic(), result[0], result[1])
+        with _files_guard:
+            if len(_files_cache) >= _MAX_FILES_CACHE_FOLDERS:
+                oldest = min(_files_cache, key=lambda key: _files_cache[key][0])
+                _files_cache.pop(oldest, None)
+            _files_cache[folder_key] = (time.monotonic(), result[0], result[1])
         return result
 
 
 def public_file_ids(
     db: D1Client, folder_key: str, values: list[str]
 ) -> tuple[bool, list[str]]:
-    """Yayın bayrağı + doğrulanmış dosya id'leri (cache'li dosya listesinden)."""
+    """Yayın bayrağı + doğrulanmış dosya id'leri (compact ID cache)."""
     if not values:
         return False, []
-    is_public, files = public_files(db, folder_key)
-    wanted = {str(value) for value in values if value}
+    is_public, known = _load_file_ids(db, folder_key)
     found = [
-        str(item.get("file_id") or "")
-        for item in files
-        if str(item.get("file_id") or "") in wanted
+        value
+        for value in dict.fromkeys(str(v) for v in values if v)
+        if value in known
     ]
     return is_public, found

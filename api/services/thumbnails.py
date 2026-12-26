@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import threading
 import time
+import zlib
 from pathlib import Path
 
 from core.image_utils import encode_jpeg_bytes
@@ -22,19 +23,15 @@ _NEGATIVE_TTL_SECONDS = 45.0
 _MAX_CANDIDATES = 3
 
 _slots = threading.BoundedSemaphore(_MAX_CONCURRENT_FETCHES)
-_locks: dict[str, threading.Lock] = {}
-_guard = threading.Lock()
+# Dosya başına sonsuz büyüyen lock sözlüğü yerine sabit stripe havuzu.
+_LOCK_STRIPES = 64
+_locks = [threading.Lock() for _ in range(_LOCK_STRIPES)]
 _negative: dict[str, float] = {}
 _negative_guard = threading.Lock()
 
 
 def _lock_for(key: str) -> threading.Lock:
-    with _guard:
-        lock = _locks.get(key)
-        if lock is None:
-            lock = threading.Lock()
-            _locks[key] = lock
-        return lock
+    return _locks[zlib.crc32(key.encode("utf-8")) % _LOCK_STRIPES]
 
 
 def _is_negative(key: str) -> bool:
@@ -54,6 +51,8 @@ def _mark_negative(key: str) -> None:
         if len(_negative) > 4096:
             for stale in [k for k, until in _negative.items() if until <= now]:
                 _negative.pop(stale, None)
+            while len(_negative) > 4096:
+                _negative.pop(next(iter(_negative)))
         _negative[key] = now + _NEGATIVE_TTL_SECONDS
 
 

@@ -14,6 +14,7 @@ from .repositories import users as user_repo
 from .security import decode_token
 
 _login_limiter = InMemoryRateLimiter(max_events=10, window_seconds=60.0)
+_USER_CACHE_MAX = 512
 
 
 @dataclass(slots=True)
@@ -70,7 +71,13 @@ def get_current_user(
         is_active=bool(int(row.get("is_active") or 0)),
         email_verified=bool(int(row.get("email_verified") or 0)),
     )
-    cache[user_id] = (time.monotonic(), user)
+    now = time.monotonic()
+    if len(cache) >= _USER_CACHE_MAX:
+        for key in [key for key, (ts, _) in cache.items() if now - ts >= 30.0]:
+            cache.pop(key, None)
+        if len(cache) >= _USER_CACHE_MAX:
+            cache.clear()
+    cache[user_id] = (now, user)
     return user
 
 

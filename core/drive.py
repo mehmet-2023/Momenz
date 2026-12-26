@@ -105,6 +105,11 @@ class DriveClient:
         self.timeout = timeout
         self.max_retries = max(0, int(max_retries))
         self.warnings: list[str] = []
+
+    def _warn(self, message: str) -> None:
+        if len(self.warnings) >= 200:
+            del self.warnings[: len(self.warnings) - 199]
+        self.warnings.append(message)
         self.folder_title: str | None = None
         self.service_account_email: str | None = None
         self._thread_local = threading.local()
@@ -233,7 +238,7 @@ class DriveClient:
                 return self._list_children_api(folder_id)
             except DriveError as exc:
                 api_error = exc
-                self.warnings.append(
+                self._warn(
                     f"Drive API listelemesi başarısız oldu, anahtarsız yönteme geçildi: {exc}"
                 )
 
@@ -507,7 +512,7 @@ class DriveClient:
                 on_folder(folder_id)
 
             if len(visited) > max_folders:
-                self.warnings.append(
+                self._warn(
                     f"Klasör limiti ({max_folders}) aşıldı; kalan alt klasörler atlandı."
                 )
                 break

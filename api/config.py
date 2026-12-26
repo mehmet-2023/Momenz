@@ -73,6 +73,7 @@ class Settings(BaseSettings):
     google_client_secret: str = ""
 
     search_cache_max_folders: int = 1
+    search_cache_max_bytes: int = 32 * 1024 * 1024
     search_default_threshold: float = 0.50
     search_max_results: int = 200
     preview_thumb_size: int = 384

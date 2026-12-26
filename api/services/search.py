@@ -21,6 +21,11 @@ class _Entry:
     matrix: np.ndarray
     metas: list[dict]
     last_used: float
+    size: int
+
+
+def _entry_size(matrix: np.ndarray, metas: list[dict]) -> int:
+    return int(matrix.nbytes) + len(metas) * 256
 
 
 class SearchService:
@@ -48,13 +53,17 @@ class SearchService:
 
     def _evict_if_needed(self) -> None:
         max_entries = max(1, self.settings.search_cache_max_folders)
-        if len(self._entries) <= max_entries:
-            return
-        overflow = len(self._entries) - max_entries
-        oldest = sorted(self._entries.items(), key=lambda kv: kv[1].last_used)[:overflow]
-        for key, _ in oldest:
-            self._entries.pop(key, None)
-            self._locks.pop(key, None)
+        max_bytes = max(0, self.settings.search_cache_max_bytes)
+        while True:
+            total = sum(entry.size for entry in self._entries.values())
+            overflow = len(self._entries) - max_entries
+            if overflow <= 0 and total <= max_bytes:
+                return
+            if not self._entries:
+                return
+            oldest = min(self._entries, key=lambda key: self._entries[key].last_used)
+            self._entries.pop(oldest, None)
+            self._locks.pop(oldest, None)
 
     def invalidate(self, folder_key: str) -> None:
         with self._guard:
@@ -97,13 +106,19 @@ class SearchService:
                 matrix, metas = loaded
             else:
                 matrix, metas = index_repo.fetch_matrix(db, folder_key)
-            self._lock_for(folder_key)  # temizlenen kilidi yeniden kaydet.
-            self._entries[folder_key] = _Entry(
-                version=version,
-                matrix=matrix,
-                metas=metas,
-                last_used=time.monotonic(),
-            )
+            size = _entry_size(matrix, metas)
+            # 512 MB Render'da tek bir büyük matris bile cache'lenmemeli:
+            # sınırı aşan matris doğrudan aramada kullanılıp hemen bırakılır.
+            if size <= max(0, self.settings.search_cache_max_bytes):
+                self._lock_for(folder_key)  # temizlenen kilidi yeniden kaydet.
+                self._entries[folder_key] = _Entry(
+                    version=version,
+                    matrix=matrix,
+                    metas=metas,
+                    last_used=time.monotonic(),
+                    size=size,
+                )
+                self._evict_if_needed()
             return matrix, metas
 
     def search(
